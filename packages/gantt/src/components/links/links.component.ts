@@ -221,6 +221,29 @@ export class GanttLinksComponent implements OnInit, OnChanges, OnDestroy {
                         ) {
                             defaultColor = LinkColors.blocked;
                             activeColor = LinkColors.blocked;
+                        }
+
+                        if (link.type === GanttLinkType.ff && getTime(source.end, source.start) > getTime(target.end, target.start)) {
+                            defaultColor = LinkColors.blocked;
+                            activeColor = LinkColors.blocked;
+                        } else if (
+                            link.type === GanttLinkType.fs &&
+                            getTime(source.end, source.start) > getTime(target.start, target.start)
+                        ) {
+                            defaultColor = LinkColors.blocked;
+                            activeColor = LinkColors.blocked;
+                        } else if (
+                            link.type === GanttLinkType.sf &&
+                            getTime(source.start, source.start) > getTime(target.end, target.start)
+                        ) {
+                            defaultColor = LinkColors.blocked;
+                            activeColor = LinkColors.blocked;
+                        } else if (
+                            link.type === GanttLinkType.ss &&
+                            getTime(source.start, source.start) > getTime(target.start, target.start)
+                        ) {
+                            defaultColor = LinkColors.blocked;
+                            activeColor = LinkColors.blocked;
                         } else if (link.color) {
                             if (typeof link.color === 'string') {
                                 defaultColor = link.color;
