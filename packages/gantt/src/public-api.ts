@@ -14,6 +14,7 @@ export * from './components/baseline/baseline.component';
 export * from './components/toolbar/toolbar.component';
 export * from './components/loader/loader.component';
 export * from './utils/date';
+export * from './gantt.styles';
 export * from './class';
 export * from './views/view';
 export {

@@ -15,7 +15,8 @@ export interface GanttItemRefs {
 export enum GanttItemType {
     bar = 'bar',
     range = 'range',
-    custom = 'custom'
+    custom = 'custom',
+    milestone = 'milestone'
 }
 
 export interface GanttItem<T = unknown> {
@@ -104,7 +105,7 @@ export class GanttItemInternal {
     }
 
     private fillDateWhenStartOrEndIsNil(item: GanttItem) {
-        if (this.view) {
+        if (this.view && this.type !== GanttItemType.milestone) {
             if (item.start && !item.end) {
                 this.end = this.view.getDateByXPoint(this.view.getXPointByDate(new GanttDate(item.start)) + DEFAULT_FILL_INCREMENT_WIDTH);
             }
@@ -122,7 +123,12 @@ export class GanttItemInternal {
         this.start = start;
         this.end = end;
         this.origin.start = this.start.getUnixTime();
-        this.origin.end = this.end.getUnixTime();
+
+        // Only set origin.end if the item originally had an end date
+        // This preserves milestones and tasks without end dates
+        if (this.origin.end !== null && this.origin.end !== undefined) {
+            this.origin.end = this.end.getUnixTime();
+        }
     }
 
     updateLevel(level: number) {

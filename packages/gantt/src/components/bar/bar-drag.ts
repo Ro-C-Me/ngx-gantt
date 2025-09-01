@@ -2,7 +2,7 @@ import { DragDrop, DragRef } from '@angular/cdk/drag-drop';
 import { effect, ElementRef, Injectable, NgZone, OnDestroy, signal, WritableSignal } from '@angular/core';
 import { Subject, animationFrameScheduler, fromEvent, interval } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
-import { GanttViewType } from '../../class';
+import { GanttViewType, GanttItemType } from '../../class';
 import { GanttItemInternal } from '../../class/item';
 import { GanttLinkType } from '../../class/link';
 import { GanttDomService } from '../../gantt-dom.service';
@@ -196,8 +196,19 @@ export class GanttBarDrag implements OnDestroy {
             this.dragScrolling = false;
             this.dragScrollDistance = 0;
             this.barDragMoveDistance = 0;
+
+            // Calculate width based on item type
+            let width: number;
+            if (this.item().origin.type === GanttItemType.milestone || !this.item().end) {
+                // For milestones, use barHeight as width (square shape)
+                width = this.ganttUpper.styles.barHeight;
+            } else {
+                // For regular bars, calculate width from date range
+                width = this.ganttUpper.view.getDateRangeWidth(this.item().start, this.item().end);
+            }
+
             this.item().updateRefs({
-                width: this.ganttUpper.view.getDateRangeWidth(this.item().start, this.item().end),
+                width: width,
                 x: this.ganttUpper.view.getXPointByDate(this.item().start),
                 y: (this.ganttUpper.styles.lineHeight - this.ganttUpper.styles.barHeight) / 2 - 1
             });
@@ -262,8 +273,19 @@ export class GanttBarDrag implements OnDestroy {
                 this.dragScrolling = false;
                 this.dragScrollDistance = 0;
                 this.barHandleDragMoveDistance = 0;
+
+                // Calculate width based on item type
+                let width: number;
+                if (this.item().origin.type === GanttItemType.milestone || !this.item().end) {
+                    // For milestones, use barHeight as width (square shape)
+                    width = this.ganttUpper.styles.barHeight;
+                } else {
+                    // For regular bars, calculate width from date range
+                    width = this.ganttUpper.view.getDateRangeWidth(this.item().start, this.item().end);
+                }
+
                 this.item().updateRefs({
-                    width: this.ganttUpper.view.getDateRangeWidth(this.item().start, this.item().end),
+                    width: width,
                     x: this.ganttUpper.view.getXPointByDate(this.item().start),
                     y: (this.ganttUpper.styles.lineHeight - this.ganttUpper.styles.barHeight) / 2 - 1
                 });
@@ -277,8 +299,16 @@ export class GanttBarDrag implements OnDestroy {
     private createLinkHandleDrags() {
         const dragRefs = [];
         const handles = this.barElement.querySelectorAll<HTMLElement>('.link-handles .handle');
+        const isMilestone = this.item().origin.type === GanttItemType.milestone || !this.item().end;
+
         handles.forEach((handle, index) => {
             const isBegin = index === 0;
+
+            // Für Meilensteine nur das erste Handle (Start) verwenden
+            if (isMilestone && !isBegin) {
+                return;
+            }
+
             const dragRef = this.dragDrop.createDrag(handle);
             dragRef.disabled = this.linkDragDisabled;
             dragRef.withBoundaryElement(this.dom.root as HTMLElement);
@@ -291,12 +321,14 @@ export class GanttBarDrag implements OnDestroy {
                 this.dragContainer.emitLinkDragStarted({
                     element: this.barElement,
                     item: this.item(),
-                    pos: isBegin ? InBarPosition.start : InBarPosition.finish
+                    // Für Meilensteine immer Start-Position verwenden
+                    pos: isMilestone ? InBarPosition.start : isBegin ? InBarPosition.start : InBarPosition.finish
                 });
             });
 
             dragRef.moved.subscribe(() => {
-                const positions = this.calcLinkLinePositions(handle, isBegin);
+                // Für Meilensteine immer Start-Position für Linienberechnungen verwenden
+                const positions = this.calcLinkLinePositions(handle, isMilestone ? true : isBegin);
                 this.linkDraggingLine.setAttribute('x1', positions.x1.toString());
                 this.linkDraggingLine.setAttribute('y1', positions.y1.toString());
                 this.linkDraggingLine.setAttribute('x2', positions.x2.toString());
@@ -308,18 +340,27 @@ export class GanttBarDrag implements OnDestroy {
                 if (this.barDragRef) {
                     this.barDragRef.disabled = false;
                 }
-                // 计算line拖动的落点位于目标Bar的值，如果值大于Bar宽度的一半，说明是拖动到Begin位置，否则则为拖动到End位置
+
                 if (this.dragContainer.linkDragPath.to) {
-                    const placePointX =
-                        event.source.getRootElement().getBoundingClientRect().x -
-                        this.dragContainer.linkDragPath.to.element.getBoundingClientRect().x;
+                    let targetPos: InBarPosition;
+
+                    if (isMilestone) {
+                        // Für Meilensteine immer Start-Position verwenden
+                        targetPos = InBarPosition.start;
+                    } else {
+                        // Berechnung der Drop-Position nur für normale Tasks
+                        const placePointX =
+                            event.source.getRootElement().getBoundingClientRect().x -
+                            this.dragContainer.linkDragPath.to.element.getBoundingClientRect().x;
+                        targetPos =
+                            placePointX < this.dragContainer.linkDragPath.to.item.refs.width / 2
+                                ? InBarPosition.start
+                                : InBarPosition.finish;
+                    }
 
                     this.dragContainer.emitLinkDragEnded({
                         ...this.dragContainer.linkDragPath.to,
-                        pos:
-                            placePointX < this.dragContainer.linkDragPath.to.item.refs.width / 2
-                                ? InBarPosition.start
-                                : InBarPosition.finish
+                        pos: targetPos
                     });
                 } else {
                     this.dragContainer.emitLinkDragEnded();
@@ -355,8 +396,18 @@ export class GanttBarDrag implements OnDestroy {
         dragMaskElement.style.display = 'block';
         dragBackdropElement.style.display = 'block';
         // This will invalidate the layout, but we won't need re-layout, because we set styles previously.
-        dragMaskElement.querySelector('.start').innerHTML = start.format(this.ganttUpper.view.options.dragPreviewDateFormat);
-        dragMaskElement.querySelector('.end').innerHTML = end.format(this.ganttUpper.view.options.dragPreviewDateFormat);
+        const startElement = dragMaskElement.querySelector('.start') as HTMLElement;
+        const endElement = dragMaskElement.querySelector('.end') as HTMLElement;
+
+        startElement.innerHTML = start.format(this.ganttUpper.view.options.dragPreviewDateFormat);
+
+        // For milestones and items without end date, only show start date
+        if (this.item().origin.type === GanttItemType.milestone || !this.item().end) {
+            endElement.style.display = 'none';
+        } else {
+            endElement.innerHTML = end.format(this.ganttUpper.view.options.dragPreviewDateFormat);
+            endElement.style.display = '';
+        }
     }
 
     private closeDragBackdrop() {
@@ -379,7 +430,13 @@ export class GanttBarDrag implements OnDestroy {
         const currentDate = this.ganttUpper.view.getDateByXPoint(currentX);
         const currentStartX = this.ganttUpper.view.getXPointByDate(currentDate);
 
-        const diffs = this.ganttUpper.view.differenceByPrecisionUnit(this.item().end, this.item().start);
+        // Handle milestones (which typically only have start date)
+        let diffs: number;
+        if (this.item().origin.type === GanttItemType.milestone || !this.item().end) {
+            diffs = 0; // Milestones represent a single point in time
+        } else {
+            diffs = this.ganttUpper.view.differenceByPrecisionUnit(this.item().end, this.item().start);
+        }
 
         let start = currentDate;
         let end = currentDate.add(diffs, this.ganttUpper.view?.options?.datePrecisionUnit);
@@ -467,8 +524,19 @@ export class GanttBarDrag implements OnDestroy {
         const rootRect = this.dom.root.getBoundingClientRect();
         const targetRect = target.getBoundingClientRect();
         const layerRect = target.parentElement.parentElement.getBoundingClientRect();
+        const isMilestone = this.item().origin.type === GanttItemType.milestone || !this.item().end;
+
+        let x1: number;
+        if (isMilestone) {
+            // Für Meilensteine immer von der Mitte des Meilensteins starten
+            x1 = layerRect.left + layerRect.width / 2 - rootRect.left;
+        } else {
+            // Für normale Tasks: links für Start, rechts für Ende
+            x1 = layerRect.left + (isBefore ? 0 : layerRect.width) - rootRect.left;
+        }
+
         return {
-            x1: layerRect.left + (isBefore ? 0 : layerRect.width) - rootRect.left,
+            x1: x1,
             y1: layerRect.top + layerRect.height / 2 - rootRect.top,
             x2: targetRect.left - rootRect.left + targetRect.width / 2,
             y2: targetRect.top - rootRect.top + targetRect.height / 2
@@ -593,7 +661,16 @@ export class GanttBarDrag implements OnDestroy {
     }
 
     private updateItemDate(start: GanttDate, end: GanttDate) {
-        this.item().updateDate(this.ganttUpper.view.startOfPrecision(start), this.ganttUpper.view.endOfPrecision(end));
+        // For milestones and items without original end date, only update start
+        if (
+            this.item().origin.type === GanttItemType.milestone ||
+            this.item().origin.end === null ||
+            this.item().origin.end === undefined
+        ) {
+            this.item().updateDate(this.ganttUpper.view.startOfPrecision(start), this.item().end);
+        } else {
+            this.item().updateDate(this.ganttUpper.view.startOfPrecision(start), this.ganttUpper.view.endOfPrecision(end));
+        }
     }
 
     initialize(elementRef: ElementRef, item: GanttItemInternal, ganttUpper: GanttUpper) {
